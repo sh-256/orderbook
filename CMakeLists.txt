@@ -70,11 +70,11 @@ if(ORDERBOOK_BUILD_TESTS)
     target_link_libraries(orderbook_tests PRIVATE orderbook orderbook_options GTest::gtest_main Threads::Threads)
     gtest_discover_tests(orderbook_tests DISCOVERY_TIMEOUT 60)
 
-    # Separate binary: it replaces the global operator new.
-    add_executable(orderbook_no_alloc_tests tests/test_no_alloc.cpp)
-    target_link_libraries(orderbook_no_alloc_tests PRIVATE orderbook orderbook_options GTest::gtest_main)
-    # Sanitizer runtimes install their own allocator, so only check allocation counts without them.
+    # Separate binary: it replaces the global operator new. Sanitizer runtimes define their own
+    # operator new/delete (a duplicate-symbol link error under TSan), so skip it with sanitizers.
     if(NOT ORDERBOOK_SANITIZE)
+        add_executable(orderbook_no_alloc_tests tests/test_no_alloc.cpp)
+        target_link_libraries(orderbook_no_alloc_tests PRIVATE orderbook orderbook_options GTest::gtest_main)
         gtest_discover_tests(orderbook_no_alloc_tests DISCOVERY_TIMEOUT 60)
     endif()
 endif()
