@@ -61,7 +61,7 @@ TEST_P(OrderIdMapRandom, MatchesUnorderedMap)
     std::mt19937_64 rng{ GetParam() };
     const std::uint64_t keySpace = 1 + GetParam() * 997;
     // Mix sequential, strided and fully random keys.
-    const auto key = [&]
+    const auto key = [&]() -> std::uint64_t
     {
         const std::uint64_t k = rng() % keySpace;
         switch (GetParam() % 3)

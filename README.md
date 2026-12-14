@@ -1,6 +1,6 @@
 # Orderbook
 
-[![CI](https://github.com/icylapras/orderbook/actions/workflows/ci.yml/badge.svg)](https://github.com/icylapras/orderbook/actions/workflows/ci.yml)
+[![CI](https://github.com/sh-256/orderbook/actions/workflows/ci.yml/badge.svg)](https://github.com/sh-256/orderbook/actions/workflows/ci.yml)
 
 A low-latency limit order book and matching engine in C++20, validated by replaying a full
 day of real NASDAQ market data and benchmarked against open-source engines.
