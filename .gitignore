@@ -1,0 +1,8 @@
+devlog/
+build*/
+data/
+out/
+.cache/
+*.exe
+/orderbook
+__pycache__/
