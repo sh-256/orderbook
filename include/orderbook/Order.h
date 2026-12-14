@@ -1,14 +1,16 @@
 #pragma once
 
+#include <format>
 #include <list>
 #include <memory>
 #include <stdexcept>
-#include <format>
 
 #include "OrderType.h"
-#include "Usings.h"
 #include "Side.h"
+#include "Usings.h"
 
+namespace ob
+{
 
 class Order
 {
@@ -27,15 +29,28 @@ public:
     Price GetPrice() const { return price_; }
     OrderType GetOrderType() const { return orderType_; }
     Quantity GetInitialQuantity() const { return initialQuantity_; }
-    Quantity GetRemainingQuantity() const { return remainingQuantity_;}
+    Quantity GetRemainingQuantity() const { return remainingQuantity_; }
     Quantity GetFilledQuantity() const { return GetInitialQuantity() - GetRemainingQuantity(); }
     bool IsFilled() const { return GetRemainingQuantity() == 0; }
+
     void Fill(Quantity quantity)
     {
         if (quantity > GetRemainingQuantity())
-            throw std::logic_error(std::format("Order ({}) cannot be filled for more than its remaining quantity.", GetOrderId()));
+            throw std::logic_error(std::format(
+                "Order ({}) cannot be filled for more than its remaining quantity.", GetOrderId()));
 
         remainingQuantity_ -= quantity;
+    }
+
+    // Shrinks the open quantity without a fill (a partial cancel). The order keeps its queue position.
+    void ReduceTo(Quantity quantity)
+    {
+        if (quantity <= 0 || quantity > GetRemainingQuantity())
+            throw std::logic_error(std::format(
+                "Order ({}) can only be reduced to a quantity in (0, remaining].", GetOrderId()));
+
+        initialQuantity_ -= remainingQuantity_ - quantity;
+        remainingQuantity_ = quantity;
     }
 
 private:
@@ -43,8 +58,11 @@ private:
     OrderId orderId_;
     Side side_;
     Price price_;
-    Quantity initialQuantity_, remainingQuantity_;
+    Quantity initialQuantity_;
+    Quantity remainingQuantity_;
 };
 
 using OrderPointer = std::shared_ptr<Order>;
 using OrderPointers = std::list<OrderPointer>;
+
+} // namespace ob

@@ -1,20 +1,29 @@
 #pragma once
+
+#include <utility>
+
 #include "LevelInfo.h"
 
-using LevelInfos = std::vector<LevelInfo>;
+namespace ob
+{
 
+// Depth snapshot: total remaining quantity per price level, best price first on each side.
 class OrderbookLevelInfos
 {
 public:
-    OrderbookLevelInfos(const LevelInfos& bids, const LevelInfos& asks)
-        : bids_{ bids }, 
-          asks_{ asks } 
+    OrderbookLevelInfos(LevelInfos bids, LevelInfos asks)
+        : bids_{ std::move(bids) }
+        , asks_{ std::move(asks) }
     { }
 
-    const LevelInfos& GetBids() const { return bids_;}
-    const LevelInfos& GetAsks() const { return asks_;}
+    const LevelInfos& GetBids() const { return bids_; }
+    const LevelInfos& GetAsks() const { return asks_; }
+
+    friend bool operator==(const OrderbookLevelInfos&, const OrderbookLevelInfos&) = default;
 
 private:
     LevelInfos bids_;
     LevelInfos asks_;
 };
+
+} // namespace ob

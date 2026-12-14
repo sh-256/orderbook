@@ -1,19 +1,25 @@
 #pragma once
 
+#include <memory>
+
 #include "Order.h"
+#include "OrderType.h"
 #include "Side.h"
 #include "Usings.h"
-#include "OrderType.h"
 
+namespace ob
+{
 
-//modify (cancel-replace) an order
+// Request to change a resting order's price and/or quantity.
+// Lowering the quantity at the same price keeps the order's place in the queue;
+// any other change is a cancel-replace and sends it to the back of its new level.
 class OrderModify
 {
 public:
     OrderModify(OrderId orderId, Side side, Price price, Quantity quantity)
         : orderId_{ orderId }
-        , side_{ side }
         , price_{ price }
+        , side_{ side }
         , quantity_{ quantity }
     { }
 
@@ -22,7 +28,7 @@ public:
     Side GetSide() const { return side_; }
     Quantity GetQuantity() const { return quantity_; }
 
-    OrderPointer ToOrderPointer(OrderType type)
+    OrderPointer ToOrderPointer(OrderType type) const
     {
         return std::make_shared<Order>(type, GetOrderId(), GetSide(), GetPrice(), GetQuantity());
     }
@@ -33,3 +39,5 @@ private:
     Side side_;
     Quantity quantity_;
 };
+
+} // namespace ob
