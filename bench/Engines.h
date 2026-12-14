@@ -65,7 +65,7 @@ struct FastEngine
 
 namespace lb = liquibook::book;
 
-class LiquibookOrder : public lb::Order
+class LiquibookOrder final : public lb::Order
 {
 public:
     bool is_buy() const override { return buy_; }
