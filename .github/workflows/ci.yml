@@ -1,0 +1,60 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  build-and-test:
+    name: ${{ matrix.name }}
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: GCC 14 Release
+            cxx: g++-14
+            build_type: Release
+            sanitize: ""
+          - name: Clang 18 Release
+            cxx: clang++-18
+            build_type: Release
+            sanitize: ""
+          - name: GCC 14 ASan + UBSan
+            cxx: g++-14
+            build_type: Debug
+            sanitize: address,undefined
+          - name: Clang 18 ThreadSanitizer
+            cxx: clang++-18
+            build_type: Debug
+            sanitize: thread
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install toolchain
+        run: sudo apt-get update && sudo apt-get install -y ninja-build g++-14 clang-18
+
+      - name: Configure
+        run: >
+          cmake -S . -B build -G Ninja
+          -DCMAKE_CXX_COMPILER=${{ matrix.cxx }}
+          -DCMAKE_BUILD_TYPE=${{ matrix.build_type }}
+          -DORDERBOOK_SANITIZE=${{ matrix.sanitize }}
+
+      - name: Build
+        run: cmake --build build
+
+      - name: Test
+        if: matrix.sanitize != 'thread'
+        run: ctest --test-dir build --output-on-failure --timeout 600
+
+      # TSan targets the lock-free SPSC queue, the only concurrent code.
+      - name: Test (ThreadSanitizer, concurrent code)
+        if: matrix.sanitize == 'thread'
+        run: ./build/orderbook_tests --gtest_filter='SpscQueue*'
+
+      - name: Smoke-run benchmarks
+        if: matrix.sanitize == ''
+        run: |
+          ./build/orderbook_compare --ops 200000 --runs 1
+          ./build/orderbook_micro --benchmark_min_time=0.01s
