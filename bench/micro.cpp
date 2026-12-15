@@ -124,13 +124,11 @@ void BM_CancelMidQueue(benchmark::State& state)
 
 #ifdef ORDERBOOK_WITH_LIQUIBOOK
 #define REGISTER(Bench, ...) \
-    BENCHMARK_TEMPLATE(Bench, BaselineEngine)->__VA_ARGS__; \
-    BENCHMARK_TEMPLATE(Bench, FastEngine)->__VA_ARGS__; \
+    BENCHMARK_TEMPLATE(Bench, OrderbookEngine)->__VA_ARGS__; \
     BENCHMARK_TEMPLATE(Bench, LiquibookEngine)->__VA_ARGS__
 #else
 #define REGISTER(Bench, ...) \
-    BENCHMARK_TEMPLATE(Bench, BaselineEngine)->__VA_ARGS__; \
-    BENCHMARK_TEMPLATE(Bench, FastEngine)->__VA_ARGS__
+    BENCHMARK_TEMPLATE(Bench, OrderbookEngine)->__VA_ARGS__
 #endif
 
 REGISTER(BM_AddCancel, Arg(1'000)->Arg(100'000));

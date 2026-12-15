@@ -9,7 +9,6 @@
 #include <type_traits>
 #include <vector>
 
-#include "../FastOrderbook.h"
 #include "../Orderbook.h"
 #include "ItchMessages.h"
 
@@ -228,7 +227,7 @@ public:
         return count;
     }
 
-    // FNV-1a over every book's full depth. Two engines that end the day with the same
+    // FNV-1a over every book's full depth. Two replays that end the day with the same
     // checksum hold the same book for every symbol.
     std::uint64_t DepthChecksum() const
     {
@@ -288,7 +287,7 @@ private:
         if (!book)
         {
             // Thousands of symbols, most with a few hundred live orders: start small and grow.
-            if constexpr (std::is_same_v<Book, FastOrderbook>)
+            if constexpr (std::is_same_v<Book, Orderbook>)
                 book = std::make_unique<Book>(256, 64);
             else
                 book = std::make_unique<Book>();

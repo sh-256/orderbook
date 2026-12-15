@@ -4,7 +4,7 @@
 #include <random>
 #include <vector>
 
-#include "orderbook/FastOrderbook.h"
+#include "orderbook/Orderbook.h"
 
 namespace ob::bench
 {
@@ -38,7 +38,7 @@ struct FlowConfig
 // touch (geometric distance from the best price), most of them cancelled, some partially
 // cancelled or re-priced, and a few aggressive orders that take liquidity.
 //
-// The generator runs every operation through its own FastOrderbook so it only cancels or
+// The generator runs every operation through its own Orderbook so it only cancels or
 // modifies orders that are actually live, the same way a real participant would.
 inline Workload GenerateRealisticFlow(const FlowConfig& config)
 {
@@ -47,7 +47,7 @@ inline Workload GenerateRealisticFlow(const FlowConfig& config)
     std::geometric_distribution<int> depthOffset{ 0.3 };  // ticks behind the touch, mean ~2.3
     std::uniform_real_distribution<double> unit{ 0.0, 1.0 };
 
-    FastOrderbook sim{ config.targetOrders_ * 4 };
+    Orderbook sim{ config.targetOrders_ * 4 };
     std::vector<OrderId> candidates;  // superset of live orders; stale entries dropped lazily
     candidates.reserve(config.targetOrders_ * 4);
 

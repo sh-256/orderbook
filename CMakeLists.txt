@@ -35,7 +35,6 @@ endif()
 
 add_library(orderbook
     src/Orderbook.cpp
-    src/FastOrderbook.cpp
 )
 target_include_directories(orderbook PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
 target_link_libraries(orderbook PRIVATE orderbook_options)

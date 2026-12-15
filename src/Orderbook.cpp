@@ -1,8 +1,7 @@
 #include "orderbook/Orderbook.h"
 
 #include <algorithm>
-#include <numeric>
-#include <vector>
+#include <cassert>
 
 namespace ob
 {
@@ -10,114 +9,224 @@ namespace ob
 namespace
 {
 
-bool Crosses(const Order& incoming, Price restingPrice)
+// True if `a` is a better price than `b` for an order resting on side S.
+template <Side S>
+constexpr bool Better(Price a, Price b)
 {
-    if (incoming.GetOrderType() == OrderType::Market)
-        return true;
-    return incoming.GetSide() == Side::Buy
-        ? incoming.GetPrice() >= restingPrice
-        : incoming.GetPrice() <= restingPrice;
+    if constexpr (S == Side::Buy)
+        return a > b;
+    else
+        return a < b;
 }
 
-Volume LevelQuantity(const OrderPointers& orders)
+// True if an incoming order on side S with limit `limit` can trade with a resting level at `levelPrice`.
+template <Side S>
+constexpr bool Crosses(Price limit, Price levelPrice)
 {
-    return std::accumulate(orders.begin(), orders.end(), Volume{ 0 },
-        [](Volume sum, const OrderPointer& order) { return sum + order->GetRemainingQuantity(); });
+    if constexpr (S == Side::Buy)
+        return limit >= levelPrice;
+    else
+        return limit <= levelPrice;
 }
+
+// Levels this close to the best price are found by a linear scan from the back;
+// anything further away uses binary search.
+constexpr std::size_t kLinearScanLevels = 16;
 
 } // namespace
 
-bool Orderbook::CanMatch(Side side, Price price) const
+Orderbook::Orderbook(std::size_t expectedOrders, std::size_t expectedLevels)
+    : index_{ expectedOrders }
 {
-    if (side == Side::Buy)
-        return !asks_.empty() && price >= asks_.begin()->first;
-    return !bids_.empty() && price <= bids_.begin()->first;
+    nodes_.reserve(expectedOrders);
+    bids_.reserve(expectedLevels);
+    asks_.reserve(expectedLevels);
+    trades_.reserve(1024);
 }
 
-bool Orderbook::CanFullyFill(Side side, Price price, Quantity quantity) const
+// Index of the first level that is strictly better than `price`; a level for `price`
+// itself, if any, sits just before it.
+template <Side S>
+std::size_t Orderbook::InsertPosition(const std::vector<Level>& levels, Price price)
 {
+    std::size_t position = levels.size();
+    const std::size_t scanLimit = position > kLinearScanLevels ? position - kLinearScanLevels : 0;
+    while (position > scanLimit && Better<S>(levels[position - 1].price_, price))
+        --position;
+
+    if (position != scanLimit || position == 0)
+        return position;
+
+    // Still better than `price` after the linear scan: binary search the far levels.
+    const auto first = levels.begin();
+    const auto it = std::partition_point(first, first + static_cast<std::ptrdiff_t>(position),
+        [price](const Level& level) { return !Better<S>(level.price_, price); });
+    return static_cast<std::size_t>(it - first);
+}
+
+template <Side S>
+std::size_t Orderbook::FindLevel(const std::vector<Level>& levels, Price price)
+{
+    const std::size_t position = InsertPosition<S>(levels, price);
+    assert(position > 0 && levels[position - 1].price_ == price);
+    return position - 1;
+}
+
+template <Side S>
+Orderbook::Level& Orderbook::LevelOf(const Node& node)
+{
+    auto& levels = LevelsOf<S>();
+    return levels[FindLevel<S>(levels, node.price_)];
+}
+
+std::uint32_t Orderbook::AllocateNode()
+{
+    if (freeHead_ != kNil)
+    {
+        const std::uint32_t node = freeHead_;
+        freeHead_ = nodes_[node].next_;
+        return node;
+    }
+    nodes_.emplace_back();
+    return static_cast<std::uint32_t>(nodes_.size() - 1);
+}
+
+void Orderbook::FreeNode(std::uint32_t node)
+{
+    nodes_[node].next_ = freeHead_;
+    freeHead_ = node;
+}
+
+template <Side S>
+Volume Orderbook::AvailableToMatch(Price price, Quantity wanted) const
+{
+    const auto& levels = LevelsOf<Opposite(S)>();
     Volume available = 0;
-    const auto accumulate = [&](const auto& levels, auto crosses)
+    for (auto it = levels.rbegin(); it != levels.rend() && available < wanted; ++it)
     {
-        for (const auto& [levelPrice, orders] : levels)
-        {
-            if (!crosses(levelPrice))
-                return false;
-            available += LevelQuantity(orders);
-            if (available >= quantity)
-                return true;
-        }
-        return false;
-    };
-
-    if (side == Side::Buy)
-        return accumulate(asks_, [price](Price p) { return price >= p; });
-    return accumulate(bids_, [price](Price p) { return price <= p; });
+        if (!Crosses<S>(price, it->price_))
+            break;
+        available += it->quantity_;
+    }
+    return available;
 }
 
-template <typename Levels>
-void Orderbook::MatchAgainst(Order& incoming, Levels& opposite, Trades& trades)
+template <Side S>
+void Orderbook::Match(OrderType type, OrderId orderId, Price price, Quantity& remaining)
 {
-    while (!incoming.IsFilled() && !opposite.empty())
+    auto& levels = LevelsOf<Opposite(S)>();
+    while (remaining > 0 && !levels.empty())
     {
-        auto levelIt = opposite.begin();
-        auto& [levelPrice, orders] = *levelIt;
-        if (!Crosses(incoming, levelPrice))
+        Level& level = levels.back();
+        if (type != OrderType::Market && !Crosses<S>(price, level.price_))
             break;
 
-        while (!incoming.IsFilled() && !orders.empty())
+        while (remaining > 0 && level.head_ != kNil)
         {
-            Order& resting = *orders.front();
-            const Quantity quantity = std::min(
-                incoming.GetRemainingQuantity(), resting.GetRemainingQuantity());
+            const std::uint32_t restingIndex = level.head_;
+            Node& resting = nodes_[restingIndex];
+            const Quantity quantity = std::min(remaining, resting.remaining_);
+            remaining -= quantity;
+            resting.remaining_ -= quantity;
+            level.quantity_ -= quantity;
 
-            incoming.Fill(quantity);
-            resting.Fill(quantity);
-
-            const TradeInfo incomingFill{ incoming.GetOrderId(), levelPrice, quantity };
-            const TradeInfo restingFill{ resting.GetOrderId(), levelPrice, quantity };
-            if (incoming.GetSide() == Side::Buy)
-                trades.emplace_back(incomingFill, restingFill);
+            const TradeInfo incomingFill{ orderId, level.price_, quantity };
+            const TradeInfo restingFill{ resting.id_, level.price_, quantity };
+            if constexpr (S == Side::Buy)
+                trades_.emplace_back(incomingFill, restingFill);
             else
-                trades.emplace_back(restingFill, incomingFill);
+                trades_.emplace_back(restingFill, incomingFill);
 
-            if (resting.IsFilled())
+            if (resting.remaining_ == 0)
             {
-                orders_.erase(resting.GetOrderId());
-                orders.pop_front();
+                level.head_ = resting.next_;
+                if (level.head_ != kNil)
+                    nodes_[level.head_].prev_ = kNil;
+                else
+                    level.tail_ = kNil;
+                index_.Erase(resting.id_);
+                FreeNode(restingIndex);
             }
         }
 
-        if (orders.empty())
-            opposite.erase(levelIt);
+        if (level.head_ == kNil)
+            levels.pop_back();
     }
 }
 
-Trades Orderbook::AddOrder(OrderPointer order)
+template <Side S>
+void Orderbook::Rest(OrderType type, OrderId orderId, Price price, Quantity quantity)
 {
-    if (!order || order->GetRemainingQuantity() <= 0 || orders_.contains(order->GetOrderId()))
-        return {};
+    const std::uint32_t nodeIndex = AllocateNode();
 
-    const OrderType type = order->GetOrderType();
-    const Side side = order->GetSide();
-    if (type != OrderType::Market && order->GetPrice() <= 0)
-        return {};
+    auto& levels = LevelsOf<S>();
+    const std::size_t position = InsertPosition<S>(levels, price);
+    Level* level;
+    if (position > 0 && levels[position - 1].price_ == price)
+        level = &levels[position - 1];
+    else
+        level = &*levels.insert(levels.begin() + static_cast<std::ptrdiff_t>(position),
+            Level{ price, 0, kNil, kNil });
 
-    if (halted_ && !Rests(type))
-        return {};
+    nodes_[nodeIndex] = Node{ orderId, price, quantity, level->tail_, kNil, S, type };
+    if (level->tail_ != kNil)
+        nodes_[level->tail_].next_ = nodeIndex;
+    else
+        level->head_ = nodeIndex;
+    level->tail_ = nodeIndex;
+    level->quantity_ += quantity;
 
-    switch (halted_ ? OrderType::GoodTillCancel : type)
+    index_.Insert(orderId, nodeIndex);
+}
+
+template <Side S>
+void Orderbook::Remove(std::uint32_t nodeIndex)
+{
+    const Node& node = nodes_[nodeIndex];
+    auto& levels = LevelsOf<S>();
+    const std::size_t levelIndex = FindLevel<S>(levels, node.price_);
+    Level& level = levels[levelIndex];
+
+    if (node.prev_ != kNil)
+        nodes_[node.prev_].next_ = node.next_;
+    else
+        level.head_ = node.next_;
+    if (node.next_ != kNil)
+        nodes_[node.next_].prev_ = node.prev_;
+    else
+        level.tail_ = node.prev_;
+    level.quantity_ -= node.remaining_;
+
+    if (level.head_ == kNil)
+        levels.erase(levels.begin() + static_cast<std::ptrdiff_t>(levelIndex));
+
+    index_.Erase(node.id_);
+    FreeNode(nodeIndex);
+}
+
+template <Side S>
+std::span<const Trade> Orderbook::AddImpl(OrderType type, OrderId orderId, Price price, Quantity quantity)
+{
+    if (halted_)
+    {
+        if (Rests(type))
+            Rest<S>(type, orderId, price, quantity);
+        return trades_;
+    }
+
+    const auto& opposite = LevelsOf<Opposite(S)>();
+    switch (type)
     {
     case OrderType::Market:
-        if (side == Side::Buy ? asks_.empty() : bids_.empty())
+        if (opposite.empty())
             return {};
         break;
     case OrderType::FillAndKill:
-        if (!CanMatch(side, order->GetPrice()))
+        if (opposite.empty() || !Crosses<S>(price, opposite.back().price_))
             return {};
         break;
     case OrderType::FillOrKill:
-        if (!CanFullyFill(side, order->GetPrice(), order->GetRemainingQuantity()))
+        if (AvailableToMatch<S>(price, quantity) < quantity)
             return {};
         break;
     case OrderType::GoodTillCancel:
@@ -125,103 +234,92 @@ Trades Orderbook::AddOrder(OrderPointer order)
         break;
     }
 
-    // The book is never crossed between calls, so only the incoming order can trade:
-    // match it first, then rest whatever is left.
-    Trades trades;
-    if (!halted_)
-    {
-        if (side == Side::Buy)
-            MatchAgainst(*order, asks_, trades);
-        else
-            MatchAgainst(*order, bids_, trades);
-    }
-
-    if (order->IsFilled() || !Rests(type))
-        return trades;
-
-    OrderPointers& level = side == Side::Buy
-        ? bids_[order->GetPrice()]
-        : asks_[order->GetPrice()];
-    level.push_back(order);
-    orders_.emplace(order->GetOrderId(), OrderEntry{ order, std::prev(level.end()) });
-    return trades;
+    Quantity remaining = quantity;
+    Match<S>(type, orderId, price, remaining);
+    if (remaining > 0 && Rests(type))
+        Rest<S>(type, orderId, price, remaining);
+    return trades_;
 }
 
-Trades Orderbook::AddOrder(OrderType type, OrderId orderId, Side side, Price price, Quantity quantity)
+std::span<const Trade> Orderbook::AddOrder(OrderType type, OrderId orderId, Side side, Price price, Quantity quantity)
 {
-    return AddOrder(std::make_shared<Order>(type, orderId, side, price, quantity));
+    trades_.clear();
+    if (quantity <= 0 || (type != OrderType::Market && price <= 0) || index_.Contains(orderId))
+        return {};
+
+    return side == Side::Buy
+        ? AddImpl<Side::Buy>(type, orderId, price, quantity)
+        : AddImpl<Side::Sell>(type, orderId, price, quantity);
 }
 
 bool Orderbook::CancelOrder(OrderId orderId)
 {
-    const auto entryIt = orders_.find(orderId);
-    if (entryIt == orders_.end())
+    const std::uint32_t node = index_.Find(orderId);
+    if (node == OrderIdMap::kNotFound)
         return false;
 
-    const OrderPointer order = entryIt->second.order_;
-    const auto location = entryIt->second.location_;
-    orders_.erase(entryIt);
-
-    const auto removeFrom = [&](auto& levels)
-    {
-        const auto levelIt = levels.find(order->GetPrice());
-        levelIt->second.erase(location);
-        if (levelIt->second.empty())
-            levels.erase(levelIt);
-    };
-
-    if (order->GetSide() == Side::Buy)
-        removeFrom(bids_);
+    if (nodes_[node].side_ == Side::Buy)
+        Remove<Side::Buy>(node);
     else
-        removeFrom(asks_);
+        Remove<Side::Sell>(node);
     return true;
 }
 
-Trades Orderbook::ModifyOrder(const OrderModify& modify)
+std::span<const Trade> Orderbook::ModifyOrder(const OrderModify& modify)
 {
-    const auto entryIt = orders_.find(modify.GetOrderId());
-    if (entryIt == orders_.end())
+    trades_.clear();
+    const std::uint32_t nodeIndex = index_.Find(modify.GetOrderId());
+    if (nodeIndex == OrderIdMap::kNotFound)
         return {};
 
-    Order& existing = *entryIt->second.order_;
-    if (modify.GetSide() != existing.GetSide() || modify.GetQuantity() <= 0 || modify.GetPrice() <= 0)
+    Node& node = nodes_[nodeIndex];
+    if (modify.GetSide() != node.side_ || modify.GetQuantity() <= 0 || modify.GetPrice() <= 0)
         return {};
 
-    if (modify.GetPrice() == existing.GetPrice()
-        && modify.GetQuantity() <= existing.GetRemainingQuantity())
+    if (modify.GetPrice() == node.price_ && modify.GetQuantity() <= node.remaining_)
     {
-        existing.ReduceTo(modify.GetQuantity());
+        Level& level = node.side_ == Side::Buy ? LevelOf<Side::Buy>(node) : LevelOf<Side::Sell>(node);
+        level.quantity_ -= node.remaining_ - modify.GetQuantity();
+        node.remaining_ = modify.GetQuantity();
         return {};
     }
 
-    const OrderType type = existing.GetOrderType();
+    const OrderType type = node.type_;
     CancelOrder(modify.GetOrderId());
-    return AddOrder(modify.ToOrderPointer(type));
+    return AddOrder(type, modify.GetOrderId(), modify.GetSide(), modify.GetPrice(), modify.GetQuantity());
 }
 
 bool Orderbook::ReduceOrder(OrderId orderId, Quantity quantity)
 {
-    const auto entryIt = orders_.find(orderId);
-    if (entryIt == orders_.end() || quantity <= 0)
+    const std::uint32_t nodeIndex = index_.Find(orderId);
+    if (nodeIndex == OrderIdMap::kNotFound || quantity <= 0)
         return false;
 
-    Order& order = *entryIt->second.order_;
-    if (quantity > order.GetRemainingQuantity())
+    Node& node = nodes_[nodeIndex];
+    if (quantity > node.remaining_)
         return false;
-    if (quantity == order.GetRemainingQuantity())
+    if (quantity == node.remaining_)
         return CancelOrder(orderId);
 
-    order.ReduceTo(order.GetRemainingQuantity() - quantity);
+    Level& level = node.side_ == Side::Buy ? LevelOf<Side::Buy>(node) : LevelOf<Side::Sell>(node);
+    level.quantity_ -= quantity;
+    node.remaining_ -= quantity;
     return true;
 }
 
 std::size_t Orderbook::PruneGoodForDayOrders()
 {
     OrderIds expired;
-    for (const auto& [orderId, entry] : orders_)
+    for (const auto* levels : { &bids_, &asks_ })
     {
-        if (entry.order_->GetOrderType() == OrderType::GoodForDay)
-            expired.push_back(orderId);
+        for (const Level& level : *levels)
+        {
+            for (std::uint32_t node = level.head_; node != kNil; node = nodes_[node].next_)
+            {
+                if (nodes_[node].type_ == OrderType::GoodForDay)
+                    expired.push_back(nodes_[node].id_);
+            }
+        }
     }
 
     for (const OrderId orderId : expired)
@@ -229,33 +327,26 @@ std::size_t Orderbook::PruneGoodForDayOrders()
     return expired.size();
 }
 
-std::size_t Orderbook::Size() const
-{
-    return orders_.size();
-}
-
 std::optional<OrderView> Orderbook::GetOrder(OrderId orderId) const
 {
-    const auto entryIt = orders_.find(orderId);
-    if (entryIt == orders_.end())
+    const std::uint32_t nodeIndex = index_.Find(orderId);
+    if (nodeIndex == OrderIdMap::kNotFound)
         return std::nullopt;
-    const Order& order = *entryIt->second.order_;
-    return OrderView{ order.GetSide(), order.GetOrderType(), order.GetPrice(), order.GetRemainingQuantity() };
+    const Node& node = nodes_[nodeIndex];
+    return OrderView{ node.side_, node.type_, node.price_, node.remaining_ };
 }
 
 OrderbookLevelInfos Orderbook::GetOrderInfos() const
 {
-    LevelInfos bidInfos;
-    LevelInfos askInfos;
-    bidInfos.reserve(bids_.size());
-    askInfos.reserve(asks_.size());
-
-    for (const auto& [price, orders] : bids_)
-        bidInfos.push_back(LevelInfo{ price, LevelQuantity(orders) });
-    for (const auto& [price, orders] : asks_)
-        askInfos.push_back(LevelInfo{ price, LevelQuantity(orders) });
-
-    return OrderbookLevelInfos{ std::move(bidInfos), std::move(askInfos) };
+    const auto collect = [](const std::vector<Level>& levels)
+    {
+        LevelInfos infos;
+        infos.reserve(levels.size());
+        for (auto it = levels.rbegin(); it != levels.rend(); ++it)
+            infos.push_back(LevelInfo{ it->price_, it->quantity_ });
+        return infos;
+    };
+    return OrderbookLevelInfos{ collect(bids_), collect(asks_) };
 }
 
 TopOfBook Orderbook::GetTopOfBook() const
@@ -263,13 +354,13 @@ TopOfBook Orderbook::GetTopOfBook() const
     TopOfBook top;
     if (!bids_.empty())
     {
-        top.bidPrice_ = bids_.begin()->first;
-        top.bidQuantity_ = LevelQuantity(bids_.begin()->second);
+        top.bidPrice_ = bids_.back().price_;
+        top.bidQuantity_ = bids_.back().quantity_;
     }
     if (!asks_.empty())
     {
-        top.askPrice_ = asks_.begin()->first;
-        top.askQuantity_ = LevelQuantity(asks_.begin()->second);
+        top.askPrice_ = asks_.back().price_;
+        top.askQuantity_ = asks_.back().quantity_;
     }
     return top;
 }

@@ -1,5 +1,5 @@
 // Randomised differential testing: run the same long random order flow through an
-// optimised book and through ReferenceOrderbook, and require identical trades, return
+// Orderbook and through ReferenceOrderbook, and require identical trades, return
 // values and depth after every single operation.
 
 #include <gtest/gtest.h>
@@ -10,7 +10,6 @@
 #include "BookAdapter.h"
 #include "RandomOrderFlow.h"
 #include "ReferenceOrderbook.h"
-#include "orderbook/FastOrderbook.h"
 #include "orderbook/Orderbook.h"
 
 namespace ob::test
@@ -94,31 +93,25 @@ void RunDifferential(std::uint64_t seed, FlowConfig config, int operations)
 class Differential : public ::testing::TestWithParam<std::uint64_t> { };
 
 // Tight range: few levels, constant crossing.
-TEST_P(Differential, BaselineMatchesReference)
+TEST_P(Differential, EngineMatchesReference)
 {
     RunDifferential<Orderbook, ReferenceOrderbook>(GetParam(), FlowConfig{}, 20'000);
 }
 
-TEST_P(Differential, FastMatchesReference)
+// Wide range: many sparse levels, so the engine takes its binary-search path.
+TEST_P(Differential, EngineMatchesReferenceWideBook)
 {
-    RunDifferential<FastOrderbook, ReferenceOrderbook>(GetParam(), FlowConfig{}, 20'000);
-}
-
-// Wide range: many sparse levels, so FastOrderbook takes its binary-search path.
-TEST_P(Differential, FastMatchesReferenceWideBook)
-{
-    RunDifferential<FastOrderbook, ReferenceOrderbook>(GetParam(),
+    RunDifferential<Orderbook, ReferenceOrderbook>(GetParam(),
         FlowConfig{ .midPrice_ = 10'000, .halfRange_ = 400, .idRange_ = 2'000, .maxQuantity_ = 50 }, 20'000);
 }
 
 INSTANTIATE_TEST_SUITE_P(Seeds, Differential, ::testing::Range<std::uint64_t>(1, 21));
 
-// Longer run with a bigger book: the two optimised books against each other
-// (the reference is too slow at this size).
-TEST(DifferentialLong, FastMatchesBaselineMillionOps)
+// One long run with a bigger book and more distinct IDs.
+TEST(DifferentialLong, EngineMatchesReferenceLongRun)
 {
-    RunDifferential<FastOrderbook, Orderbook>(12345,
-        FlowConfig{ .midPrice_ = 50'000, .halfRange_ = 200, .idRange_ = 50'000, .maxQuantity_ = 100 }, 1'000'000);
+    RunDifferential<Orderbook, ReferenceOrderbook>(12345,
+        FlowConfig{ .midPrice_ = 50'000, .halfRange_ = 100, .idRange_ = 5'000, .maxQuantity_ = 100 }, 300'000);
 }
 
 } // namespace

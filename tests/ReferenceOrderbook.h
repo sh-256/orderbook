@@ -8,6 +8,7 @@
 
 #include "orderbook/OrderModify.h"
 #include "orderbook/OrderType.h"
+#include "orderbook/OrderView.h"
 #include "orderbook/OrderbookLevelInfos.h"
 #include "orderbook/Side.h"
 #include "orderbook/TopOfBook.h"
@@ -18,7 +19,7 @@ namespace ob::test
 
 // Executable specification of the matching rules: every resting order in one flat vector,
 // with linear scans everywhere. Slow, but short enough to check by eye. The randomised
-// differential tests check Orderbook and FastOrderbook against it.
+// differential tests check Orderbook against it.
 class ReferenceOrderbook
 {
 public:
@@ -135,6 +136,14 @@ public:
     }
 
     std::size_t Size() const { return book_.size(); }
+
+    std::optional<OrderView> GetOrder(OrderId id) const
+    {
+        const auto it = std::find_if(book_.begin(), book_.end(), [id](const Entry& e) { return e.id_ == id; });
+        if (it == book_.end())
+            return std::nullopt;
+        return OrderView{ it->side_, it->type_, it->price_, it->quantity_ };
+    }
     void SetHalted(bool halted) { halted_ = halted; }
 
     OrderbookLevelInfos GetOrderInfos() const

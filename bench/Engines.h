@@ -5,7 +5,6 @@
 #include <vector>
 
 #include "Workload.h"
-#include "orderbook/FastOrderbook.h"
 #include "orderbook/Orderbook.h"
 
 #ifdef ORDERBOOK_WITH_LIQUIBOOK
@@ -19,33 +18,12 @@ namespace ob::bench
 // Each engine applies a BenchOp and returns the number of fills it produced, so the
 // optimiser cannot discard the work and runs can be checked against each other.
 
-struct BaselineEngine
+struct OrderbookEngine
 {
-    static constexpr std::string_view kName = "Baseline (v1: std::map + std::list<shared_ptr>)";
+    static constexpr std::string_view kName = "Orderbook";
     Orderbook book_;
 
-    explicit BaselineEngine(const Workload&) { }
-
-    std::size_t Apply(const BenchOp& op)
-    {
-        switch (op.kind_)
-        {
-        case OpKind::Add: return book_.AddOrder(op.type_, op.id_, op.side_, op.price_, op.quantity_).size();
-        case OpKind::Cancel: book_.CancelOrder(op.id_); return 0;
-        case OpKind::Modify: return book_.ModifyOrder(OrderModify{ op.id_, op.side_, op.price_, op.quantity_ }).size();
-        case OpKind::Reduce: book_.ReduceOrder(op.id_, op.quantity_); return 0;
-        }
-        return 0;
-    }
-    std::size_t Size() const { return book_.Size(); }
-};
-
-struct FastEngine
-{
-    static constexpr std::string_view kName = "FastOrderbook (v2)";
-    FastOrderbook book_;
-
-    explicit FastEngine(const Workload&) : book_{ 1u << 14, 1u << 10 } { }
+    explicit OrderbookEngine(const Workload&) : book_{ 1u << 14, 1u << 10 } { }
 
     std::size_t Apply(const BenchOp& op)
     {

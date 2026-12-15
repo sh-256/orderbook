@@ -1,6 +1,6 @@
 // Replays a NASDAQ TotalView-ITCH 5.0 file and rebuilds every symbol's order book.
 //
-//   itch_replay FILE [--engine fast|baseline] [--threads 1|2] [--parse-only]
+//   itch_replay FILE [--threads 1|2] [--batch N] [--parse-only]
 //               [--preload] [--max-bytes N] [--track SYMBOL --out top.csv]
 //
 // --threads 2 runs a two-stage pipeline: thread 1 reads and parses the file and pushes
@@ -31,7 +31,6 @@ namespace
 struct Options
 {
     std::string file_;
-    std::string engine_{ "fast" };
     int threads_{ 1 };
     bool parseOnly_{ false };
     bool preload_{ false };
@@ -48,8 +47,7 @@ Options Parse(int argc, char** argv)
     {
         const std::string_view arg = argv[i];
         const auto next = [&]() -> std::string { return i + 1 < argc ? argv[++i] : ""; };
-        if (arg == "--engine") o.engine_ = next();
-        else if (arg == "--threads") o.threads_ = std::stoi(next());
+        if (arg == "--threads") o.threads_ = std::stoi(next());
         else if (arg == "--parse-only") o.parseOnly_ = true;
         else if (arg == "--preload") o.preload_ = true;
         else if (arg == "--batch") o.batch_ = std::stoull(next());
@@ -244,7 +242,7 @@ int Replay(const Options& o)
     const double seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
 
     const auto& s = builder.Stats();
-    std::cout << std::format("engine: {}  threads: {}  batch: {}  mode: {}{}\n", o.engine_, o.threads_, o.batch_,
+    std::cout << std::format("threads: {}  batch: {}  mode: {}{}\n", o.threads_, o.batch_,
         o.parseOnly_ ? "parse-only" : "full replay", o.preload_ ? " (preloaded, no disk I/O in timing)" : " (streaming from disk)");
     std::cout << std::format("messages: {}  book events: {}  malformed: {}\n", parseStats.messages_, events, parseStats.malformed_);
     std::cout << std::format("time: {:.3f} s  throughput: {:.2f} M msg/s  ({:.1f} ns/msg)\n", seconds,
@@ -282,12 +280,12 @@ int main(int argc, char** argv)
     const Options o = Parse(argc, argv);
     if (o.file_.empty())
     {
-        std::cerr << "usage: itch_replay FILE [--engine fast|baseline] [--threads 1|2] [--parse-only] [--preload] [--max-bytes N] [--track SYMBOL --out FILE]\n";
+        std::cerr << "usage: itch_replay FILE [--threads 1|2] [--batch N] [--parse-only] [--preload] [--max-bytes N] [--track SYMBOL --out FILE]\n";
         return 2;
     }
     try
     {
-        return o.engine_ == "baseline" ? Replay<Orderbook>(o) : Replay<FastOrderbook>(o);
+        return Replay<Orderbook>(o);
     }
     catch (const std::exception& e)
     {

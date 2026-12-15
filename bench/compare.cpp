@@ -149,10 +149,9 @@ Result Run(const Workload& workload, const Options& options, double ticksPerNs, 
 void PrintThroughput(const std::string& title, const Workload& workload, const std::vector<Result>& results)
 {
     std::cout << std::format("\n### {} ({:L} operations)\n\n", title, workload.ops_.size());
-    std::cout << "| Engine | Throughput (M ops/s) | Fills | vs Baseline |\n|---|---:|---:|---:|\n";
-    const double baseline = results.front().opsPerSecond_;
+    std::cout << "| Engine | Throughput (M ops/s) | Fills |\n|---|---:|---:|\n";
     for (const Result& r : results)
-        std::cout << std::format("| {} | {:.2f} | {} | {:.1f}x |\n", r.name_, r.opsPerSecond_ / 1e6, r.fills_, r.opsPerSecond_ / baseline);
+        std::cout << std::format("| {} | {:.2f} | {} |\n", r.name_, r.opsPerSecond_ / 1e6, r.fills_);
 }
 
 void PrintLatency(const std::vector<Result>& results)
@@ -197,9 +196,9 @@ int main(int argc, char** argv)
     const Workload inserts = GenerateLiquibookInsertTest(2'000'000);
 
 #ifdef ORDERBOOK_WITH_LIQUIBOOK
-#define ENGINES BaselineEngine, FastEngine, LiquibookEngine
+#define ENGINES OrderbookEngine, LiquibookEngine
 #else
-#define ENGINES BaselineEngine, FastEngine
+#define ENGINES OrderbookEngine
 #endif
 
     const auto realisticResults = RunAll<ENGINES>(realistic, options, ticksPerNs, overhead, true);

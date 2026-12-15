@@ -2,7 +2,6 @@
 
 #include "BookAdapter.h"
 #include "ReferenceOrderbook.h"
-#include "orderbook/FastOrderbook.h"
 #include "orderbook/Orderbook.h"
 
 namespace ob::test
@@ -35,7 +34,7 @@ protected:
     BookAdapter<Book> b_;
 };
 
-using Books = ::testing::Types<Orderbook, FastOrderbook, ReferenceOrderbook>;
+using Books = ::testing::Types<Orderbook, ReferenceOrderbook>;
 
 class BookNames
 {
@@ -43,8 +42,7 @@ public:
     template <typename T>
     static std::string GetName(int)
     {
-        if constexpr (std::is_same_v<T, Orderbook>) return "Baseline";
-        else if constexpr (std::is_same_v<T, FastOrderbook>) return "Fast";
+        if constexpr (std::is_same_v<T, Orderbook>) return "Engine";
         else return "Reference";
     }
 };

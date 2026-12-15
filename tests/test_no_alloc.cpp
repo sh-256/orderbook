@@ -1,6 +1,6 @@
 // Proves the "no allocation on the hot path" claim: this executable replaces the global
 // operator new with a counting one, then runs a million random operations through a
-// FastOrderbook whose capacity was reserved up front. Built as its own test binary so the
+// Orderbook whose capacity was reserved up front. Built as its own test binary so the
 // replacement does not affect the other tests.
 
 #include <gtest/gtest.h>
@@ -10,7 +10,6 @@
 #include <vector>
 
 #include "RandomOrderFlow.h"
-#include "orderbook/FastOrderbook.h"
 #include "orderbook/Orderbook.h"
 
 namespace
@@ -81,17 +80,11 @@ TEST(NoAllocation, CounterWorks)
     EXPECT_GE(counter.Count(), 1u);
 }
 
-TEST(NoAllocation, FastOrderbookHotPathNeverAllocates)
+TEST(NoAllocation, HotPathNeverAllocates)
 {
     // Capacity covers the flow: at most 50k live IDs and 401 price levels per side.
-    FastOrderbook book{ 1u << 16, 1u << 12 };
+    Orderbook book{ 1u << 16, 1u << 12 };
     EXPECT_EQ(CountAllocations(book, 1'000'000), 0u);
-}
-
-TEST(NoAllocation, BaselineAllocatesForComparison)
-{
-    Orderbook book;
-    EXPECT_GT(CountAllocations(book, 100'000), 100'000u);
 }
 
 } // namespace

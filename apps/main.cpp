@@ -1,12 +1,12 @@
 #include <iostream>
 
-#include "orderbook/FastOrderbook.h"
+#include "orderbook/Orderbook.h"
 
 using namespace ob;
 
 int main()
 {
-    FastOrderbook book;
+    Orderbook book;
 
     book.AddOrder(OrderType::GoodTillCancel, 1, Side::Sell, 101, 10);
     book.AddOrder(OrderType::GoodTillCancel, 2, Side::Sell, 102, 5);

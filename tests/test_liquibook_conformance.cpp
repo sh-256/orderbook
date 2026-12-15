@@ -1,5 +1,5 @@
 // Checks that the Liquibook adapter used in the benchmarks really performs the same matching
-// as our engines, so the head-to-head numbers compare equal work. Random flow restricted to
+// as Orderbook, so the head-to-head numbers compare equal work. Random flow restricted to
 // the features both sides model identically: unique IDs, GoodTillCancel, FillAndKill and
 // Market orders, and cancels.
 

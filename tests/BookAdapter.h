@@ -3,6 +3,9 @@
 #include <span>
 
 #include "orderbook/OrderModify.h"
+#include "orderbook/OrderType.h"
+#include "orderbook/Side.h"
+#include "orderbook/Usings.h"
 #include "orderbook/OrderbookLevelInfos.h"
 #include "orderbook/TopOfBook.h"
 #include "orderbook/Trade.h"
@@ -13,7 +16,7 @@ namespace ob::test
 inline Trades ToTrades(const Trades& trades) { return trades; }
 inline Trades ToTrades(std::span<const Trade> trades) { return Trades(trades.begin(), trades.end()); }
 
-// One interface over Orderbook, FastOrderbook and ReferenceOrderbook, so every
+// One interface over Orderbook and ReferenceOrderbook, so every
 // test runs unchanged against all three.
 template <typename Book>
 struct BookAdapter

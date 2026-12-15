@@ -3,6 +3,7 @@
 #include <string>
 #include <vector>
 
+#include "ReferenceOrderbook.h"
 #include "orderbook/itch/BookBuilder.h"
 #include "orderbook/itch/ItchParser.h"
 
@@ -185,7 +186,7 @@ TEST(ItchParser, CountsMalformedMessagesAndContinues)
 
 template <typename Book>
 class BookBuilderTest : public ::testing::Test { };
-using Books = ::testing::Types<FastOrderbook, Orderbook>;
+using Books = ::testing::Types<Orderbook, test::ReferenceOrderbook>;
 TYPED_TEST_SUITE(BookBuilderTest, Books);
 
 TYPED_TEST(BookBuilderTest, RebuildsBookFromFeed)
@@ -230,8 +231,8 @@ TEST(BookBuilder, CountsCrossedAdds)
 {
     Encoder e;
     e.Add(1, 1, 1, 'S', 100, 10'000).Add(1, 2, 2, 'B', 100, 10'100);
-    BookBuilder<FastOrderbook> builder;
-    EventAdapter<BookBuilder<FastOrderbook>> adapter{ builder };
+    BookBuilder<Orderbook> builder;
+    EventAdapter<BookBuilder<Orderbook>> adapter{ builder };
     Parser parser{ adapter };
     parser.Parse(e.bytes_);
     EXPECT_EQ(builder.Stats().crossedAdds_, 1u);
@@ -245,8 +246,8 @@ TEST(BookBuilder, HaltedSymbolDoesNotMatch)
         .Add(1, 2, 2, 'B', 100, 10'100)      // crosses, but must rest
         .TradingAction(1, 'T')
         .Executed(1, 1, 100).Executed(1, 2, 100);  // halt cross reported by the exchange
-    BookBuilder<FastOrderbook> builder;
-    EventAdapter<BookBuilder<FastOrderbook>> adapter{ builder };
+    BookBuilder<Orderbook> builder;
+    EventAdapter<BookBuilder<Orderbook>> adapter{ builder };
     Parser parser{ adapter };
     parser.Parse(e.bytes_);
     EXPECT_EQ(builder.Stats().crossedAdds_, 0u);
@@ -255,7 +256,7 @@ TEST(BookBuilder, HaltedSymbolDoesNotMatch)
     EXPECT_EQ(builder.RestingOrders(), 0u);
 }
 
-TEST(BookBuilder, EnginesAgreeOnChecksum)
+TEST(BookBuilder, EngineMatchesReferenceChecksum)
 {
     Encoder e;
     for (std::uint64_t i = 1; i <= 500; ++i)
@@ -266,16 +267,16 @@ TEST(BookBuilder, EnginesAgreeOnChecksum)
         if (i % 3 == 0) e.Cancel(static_cast<std::uint16_t>(i % 7), i, 50);
         if (i % 4 == 0) e.Delete(static_cast<std::uint16_t>((i - 1) % 7), i - 1);
     }
-    BookBuilder<FastOrderbook> fast;
-    BookBuilder<Orderbook> baseline;
-    EventAdapter<BookBuilder<FastOrderbook>> fa{ fast };
-    EventAdapter<BookBuilder<Orderbook>> ba{ baseline };
+    BookBuilder<Orderbook> engine;
+    BookBuilder<test::ReferenceOrderbook> reference;
+    EventAdapter<BookBuilder<Orderbook>> fa{ engine };
+    EventAdapter<BookBuilder<test::ReferenceOrderbook>> ba{ reference };
     Parser fp{ fa };
     Parser bp{ ba };
     fp.Parse(e.bytes_);
     bp.Parse(e.bytes_);
-    EXPECT_EQ(fast.DepthChecksum(), baseline.DepthChecksum());
-    EXPECT_EQ(fast.RestingOrders(), baseline.RestingOrders());
+    EXPECT_EQ(engine.DepthChecksum(), reference.DepthChecksum());
+    EXPECT_EQ(engine.RestingOrders(), reference.RestingOrders());
 }
 
 } // namespace

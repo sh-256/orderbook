@@ -1,9 +1,5 @@
 #pragma once
 
-#include <memory>
-
-#include "Order.h"
-#include "OrderType.h"
 #include "Side.h"
 #include "Usings.h"
 
@@ -27,11 +23,6 @@ public:
     Price GetPrice() const { return price_; }
     Side GetSide() const { return side_; }
     Quantity GetQuantity() const { return quantity_; }
-
-    OrderPointer ToOrderPointer(OrderType type) const
-    {
-        return std::make_shared<Order>(type, GetOrderId(), GetSide(), GetPrice(), GetQuantity());
-    }
 
 private:
     OrderId orderId_;
